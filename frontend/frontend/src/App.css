@@ -537,14 +537,22 @@ button {
   background: #34332e;
 }
 
-.bike-action {
+.bike-actions {
   display: flex;
-  align-items: center;
   justify-content: space-between;
   padding-top: 14px;
+}
+
+.bike-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   color: #35332d;
+  cursor: pointer;
   font-size: 10px;
-  text-decoration: none;
 }
 
 .bike-action span {
@@ -555,6 +563,15 @@ button {
 
 .bike-action:hover span {
   transform: translate(2px, -2px);
+}
+
+.bike-delete-action {
+  color: #9b4935;
+}
+
+.bike-action:disabled {
+  cursor: wait;
+  opacity: 0.6;
 }
 
 .bike-skeleton {
@@ -669,6 +686,10 @@ button {
   color: #e27a53;
   cursor: pointer;
   font-size: 18px;
+}
+
+.toast-error {
+  background: #8d392b;
 }
 
 .modal-backdrop {

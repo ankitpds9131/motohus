@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
-const API_URL = import.meta.env.DEV ? '' : (import.meta.env.VITE_API_URL || '')
+const API_BASE_URL = (
+  import.meta.env.VITE_API_BASE_URL || 'https://motohus-334.onrender.com'
+).replace(/\/+$/, '')
 
 const EMPTY_BIKE = {
   bikeName: '',
@@ -12,10 +14,41 @@ const EMPTY_BIKE = {
   bikeImage: '',
 }
 
-async function requestBikes() {
-  const response = await fetch(`${API_URL}/api/bikes`)
-  if (!response.ok) throw new Error(`Bikes load nahi ho payin (${response.status}).`)
+async function requestApi(path, options) {
+  const response = await fetch(`${API_BASE_URL}${path}`, options)
+  if (!response.ok) {
+    const body = await response.text()
+    let message = `Request failed (${response.status}).`
+    try {
+      const error = JSON.parse(body)
+      message = error.detail || error.message || error.error || message
+    } catch {
+      if (body) message = body
+    }
+    throw new Error(message)
+  }
+  if (response.status === 204) return null
   return response.json()
+}
+
+function getBikes() {
+  return requestApi('/api/bikes')
+}
+
+function getBike(id) {
+  return requestApi(`/api/bikes/${id}`)
+}
+
+function saveBike(bike, id) {
+  return requestApi(id ? `/api/bikes/${id}` : '/api/bikes', {
+    method: id ? 'PUT' : 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ ...bike, price: Number(bike.price) }),
+  })
+}
+
+function deleteBike(id) {
+  return requestApi(`/api/bikes/${id}`, { method: 'DELETE' })
 }
 
 function formatPrice(price) {
@@ -42,18 +75,18 @@ function BikeArtwork() {
   )
 }
 
-function BikeCard({ bike, index }) {
-  const [imageFailed, setImageFailed] = useState(false)
+function BikeCard({ bike, index, onEdit, onDelete, deleting }) {
+  const [failedImage, setFailedImage] = useState('')
 
   return (
     <article className="bike-card" style={{ '--card-index': index }}>
       <div className="bike-visual">
-        {bike.bikeImage && !imageFailed ? (
+        {bike.bikeImage && failedImage !== bike.bikeImage ? (
           <img
             className="bike-image"
             src={bike.bikeImage}
             alt={`${bike.brand} ${bike.bikeName}`}
-            onError={() => setImageFailed(true)}
+            onError={() => setFailedImage(bike.bikeImage)}
           />
         ) : (
           <BikeArtwork />
@@ -72,9 +105,19 @@ function BikeCard({ bike, index }) {
           <span><i className="spec-mark model-mark" />{bike.model}</span>
           <span><i className="spec-mark color-mark" />{bike.color}</span>
         </div>
-        <a className="bike-action" href="#contact" onClick={(event) => event.preventDefault()}>
-          Explore bike <span aria-hidden="true">↗</span>
-        </a>
+        <div className="bike-actions">
+          <button className="bike-action" type="button" onClick={() => onEdit(bike.id)}>
+            Edit <span aria-hidden="true">↗</span>
+          </button>
+          <button
+            className="bike-action bike-delete-action"
+            type="button"
+            onClick={() => onDelete(bike.id)}
+            disabled={deleting}
+          >
+            {deleting ? 'Deleting...' : 'Delete'}
+          </button>
+        </div>
       </div>
     </article>
   )
@@ -87,13 +130,17 @@ function App() {
   const [search, setSearch] = useState('')
   const [modalOpen, setModalOpen] = useState(false)
   const [formBike, setFormBike] = useState(EMPTY_BIKE)
+  const [editingBikeId, setEditingBikeId] = useState(null)
+  const [formLoading, setFormLoading] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [deletingBikeId, setDeletingBikeId] = useState(null)
   const [formError, setFormError] = useState('')
   const [notice, setNotice] = useState('')
+  const [noticeType, setNoticeType] = useState('status')
 
   async function loadBikes() {
     try {
-      setBikes(await requestBikes())
+      setBikes(await getBikes())
       setLoadError('')
     } catch (error) {
       setLoadError(error.message || 'Backend se connect nahi ho pa raha.')
@@ -104,7 +151,7 @@ function App() {
 
   useEffect(() => {
     let active = true
-    requestBikes()
+    getBikes()
       .then((data) => {
         if (active) setBikes(data)
       })
@@ -133,26 +180,70 @@ function App() {
     setFormBike((current) => ({ ...current, [name]: value }))
   }
 
+  function openAddModal() {
+    setEditingBikeId(null)
+    setFormBike(EMPTY_BIKE)
+    setFormError('')
+    setModalOpen(true)
+  }
+
+  async function openEditModal(id) {
+    setEditingBikeId(id)
+    setFormBike(EMPTY_BIKE)
+    setFormError('')
+    setModalOpen(true)
+    setFormLoading(true)
+    try {
+      const bike = await getBike(id)
+      setFormBike({
+        bikeName: bike.bikeName || '',
+        brand: bike.brand || '',
+        price: String(bike.price ?? ''),
+        model: bike.model || '',
+        color: bike.color || '',
+        bikeImage: bike.bikeImage || '',
+      })
+    } catch (error) {
+      setFormError(error.message || 'Bike details load nahi ho payin.')
+    } finally {
+      setFormLoading(false)
+    }
+  }
+
+  async function handleDelete(id) {
+    if (!window.confirm('Is bike ko collection se delete karna hai?')) return
+    setDeletingBikeId(id)
+    setNotice('')
+    try {
+      await deleteBike(id)
+      setBikes((current) => current.filter((bike) => bike.id !== id))
+      setNotice('Bike collection se delete ho gayi.')
+      setNoticeType('status')
+    } catch (error) {
+      setNotice(error.message || 'Bike delete nahi ho payi.')
+      setNoticeType('error')
+    } finally {
+      setDeletingBikeId(null)
+    }
+  }
+
   async function handleSubmit(event) {
     event.preventDefault()
     setSaving(true)
     setFormError('')
     setNotice('')
     try {
-      const response = await fetch(`${API_URL}/api/bikes`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...formBike, price: Number(formBike.price) }),
-      })
-      if (!response.ok) {
-        const detail = await response.text()
-        throw new Error(detail || `Bike save nahi hui (${response.status}).`)
-      }
-      const savedBike = await response.json()
-      setBikes((current) => [...current, savedBike])
+      const savedBike = await saveBike(formBike, editingBikeId)
+      setBikes((current) => editingBikeId
+        ? current.map((bike) => bike.id === savedBike.id ? savedBike : bike)
+        : [...current, savedBike])
       setFormBike(EMPTY_BIKE)
       setModalOpen(false)
-      setNotice(`${savedBike.bikeName} inventory mein add ho gayi.`)
+      setEditingBikeId(null)
+      setNotice(editingBikeId
+        ? `${savedBike.bikeName} update ho gayi.`
+        : `${savedBike.bikeName} inventory mein add ho gayi.`)
+      setNoticeType('status')
     } catch (error) {
       setFormError(error.message || 'Bike save nahi ho payi. Backend check karein.')
     } finally {
@@ -171,7 +262,7 @@ function App() {
           <a className="nav-active" href="#collection">Collection</a>
           <a href="#about">Our story</a>
         </nav>
-        <button className="top-cta" type="button" onClick={() => setModalOpen(true)}>
+        <button className="top-cta" type="button" onClick={openAddModal}>
           <span>+</span> Add a bike
         </button>
       </header>
@@ -220,7 +311,7 @@ function App() {
               />
               <kbd>/</kbd>
             </label>
-            <button className="add-bike-button" type="button" onClick={() => setModalOpen(true)}>
+            <button className="add-bike-button" type="button" onClick={openAddModal}>
               <span>+</span> Add bike
             </button>
           </div>
@@ -251,7 +342,14 @@ function App() {
         {!loading && !loadError && filteredBikes.length > 0 && (
           <div className="bike-grid">
             {filteredBikes.map((bike, index) => (
-              <BikeCard key={bike.id} bike={bike} index={index} />
+              <BikeCard
+                key={bike.id}
+                bike={bike}
+                index={index}
+                onEdit={openEditModal}
+                onDelete={handleDelete}
+                deleting={deletingBikeId === bike.id}
+              />
             ))}
           </div>
         )}
@@ -261,7 +359,7 @@ function App() {
             <span className="empty-icon">↗</span>
             <h3>{search ? 'No bikes match that search.' : 'Your next ride starts here.'}</h3>
             <p>{search ? 'Try another name, brand, model or color.' : 'Add a bike to start building your collection.'}</p>
-            {!search && <button type="button" onClick={() => setModalOpen(true)}>Add your first bike <span>+</span></button>}
+            {!search && <button type="button" onClick={openAddModal}>Add your first bike <span>+</span></button>}
           </div>
         )}
       </section>
@@ -275,19 +373,27 @@ function App() {
         <span>© 2025 MOTOHAUS</span>
       </footer>
 
-      {notice && <div className="toast" role="status">{notice}<button type="button" onClick={() => setNotice('')} aria-label="Dismiss">×</button></div>}
+      {notice && (
+        <div className={`toast${noticeType === 'error' ? ' toast-error' : ''}`} role={noticeType}>
+          {notice}
+          <button type="button" onClick={() => setNotice('')} aria-label="Dismiss">×</button>
+        </div>
+      )}
 
       {modalOpen && (
         <div className="modal-backdrop" onMouseDown={(event) => {
-          if (event.target === event.currentTarget && !saving) setModalOpen(false)
+          if (event.target === event.currentTarget && !saving && !formLoading) setModalOpen(false)
         }}>
           <section className="bike-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title">
             <div className="modal-heading">
               <div>
                 <p className="eyebrow"><span /> GROW THE COLLECTION</p>
-                <h2 id="modal-title">Add a <em>machine.</em></h2>
+                <h2 id="modal-title">{editingBikeId ? 'Edit your' : 'Add a'} <em>machine.</em></h2>
               </div>
-              <button className="modal-close" type="button" onClick={() => setModalOpen(false)} aria-label="Close dialog">×</button>
+              <button className="modal-close" type="button" onClick={() => {
+                setModalOpen(false)
+                setEditingBikeId(null)
+              }} disabled={saving || formLoading} aria-label="Close dialog">×</button>
             </div>
             <form onSubmit={handleSubmit}>
               <div className="form-grid">
@@ -298,11 +404,12 @@ function App() {
                 <label>Color<input name="color" value={formBike.color} onChange={updateField} placeholder="e.g. Matte black" required /></label>
                 <label className="full-field">Image URL <span className="optional-label">OPTIONAL</span><input name="bikeImage" type="url" value={formBike.bikeImage} onChange={updateField} placeholder="https://..." /></label>
               </div>
+              {formLoading && <p className="form-error" role="status">Loading bike details...</p>}
               {formError && <p className="form-error" role="alert">{formError}</p>}
               <div className="form-footer">
                 <p>Saved directly to your bike inventory.</p>
-                <button className="submit-bike" type="submit" disabled={saving}>
-                  {saving ? 'Saving...' : 'Add to collection'} <span>↗</span>
+                <button className="submit-bike" type="submit" disabled={saving || formLoading}>
+                  {saving ? 'Saving...' : editingBikeId ? 'Save changes' : 'Add to collection'} <span>↗</span>
                 </button>
               </div>
             </form>
