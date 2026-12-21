@@ -1,9 +1,16 @@
+# ---- Build stage ----
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /app
+COPY backend/bikedemo/pom.xml .
+RUN mvn -q dependency:go-offline
+COPY backend/bikedemo/src ./src
+RUN mvn -q clean package -DskipTests
+
+# ---- Run stage ----
 FROM mcr.microsoft.com/openjdk/jdk:21-ubuntu
-VOLUME /tmp
+WORKDIR /app
 ARG JAVA_OPTS
 ENV JAVA_OPTS=$JAVA_OPTS
-COPY target/bikedemo-0.0.1-SNAPSHOT.jar bikewebsite.jar
+COPY --from=build /app/target/*.jar bikewebsite.jar
 EXPOSE 8080
 ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -jar bikewebsite.jar"]
-# For Spring-Boot project, use the entrypoint below to reduce Tomcat startup time.
-#ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -Djava.security.egd=file:/dev/./urandom -jar bikewebsite.jar"]
