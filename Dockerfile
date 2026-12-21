@@ -1,9 +1,9 @@
 # ---- Build stage ----
 FROM maven:3.9-eclipse-temurin-21 AS build
 WORKDIR /app
-COPY backend/bikedemo/pom.xml .
+COPY backend/ankit/pom.xml .
 RUN mvn -q dependency:go-offline
-COPY backend/bikedemo/src ./src
+COPY backend/ankit/src ./src
 RUN mvn -q clean package -DskipTests
 
 # ---- Run stage ----
