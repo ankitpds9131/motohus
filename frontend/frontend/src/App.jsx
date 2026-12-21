@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
-const API_URL = import.meta.env.VITE_API_URL || ''
+const API_URL = 'https://motohus-10.onrender.com'
 
 const EMPTY_BIKE = {
   bikeName: '',
