@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from 'react'
 import './App.css'
 
+const API_URL = import.meta.env.VITE_API_URL || ''
+
 const EMPTY_BIKE = {
   bikeName: '',
   brand: '',
@@ -11,7 +13,7 @@ const EMPTY_BIKE = {
 }
 
 async function requestBikes() {
-  const response = await fetch('/api/bikes')
+  const response = await fetch(`${API_URL}/api/bikes`)
   if (!response.ok) throw new Error(`Bikes load nahi ho payin (${response.status}).`)
   return response.json()
 }
@@ -137,7 +139,7 @@ function App() {
     setFormError('')
     setNotice('')
     try {
-      const response = await fetch('/api/bikes', {
+      const response = await fetch(`${API_URL}/api/bikes`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ ...formBike, price: Number(formBike.price) }),
